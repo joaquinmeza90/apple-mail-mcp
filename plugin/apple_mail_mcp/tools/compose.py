@@ -939,6 +939,7 @@ def reply_to_email(
             '''
 
     # Build attachment script if provided
+    attachment_paste_script = ""
     attachment_script = ""
     attachment_info = ""
     if attachments:
@@ -953,6 +954,17 @@ def reply_to_email(
                 delay 1
             '''
             attachment_info += f"  {path}\n"
+            # Attach by pasting the file URL from the pasteboard AFTER the body paste.
+            # `make new attachment` re-renders the reply from the scriptable content,
+            # which wipes both the pasted body and Mail's quoted original.
+            attachment_paste_script += f'''
+                set attURL to current application's NSURL's fileURLWithPath:"{safe_path}"
+                pb's clearContents()
+                pb's writeObjects:{{attURL}}
+                delay 0.4
+                tell application "System Events" to tell process "Mail" to keystroke "v" using command down
+                delay 1.5
+            '''
 
     safe_cc = escape_applescript(cc) if cc else ""
     safe_bcc = escape_applescript(bcc) if bcc else ""
@@ -1115,12 +1127,6 @@ tell application "Mail"
             {cc_script}
             {bcc_script}
 
-            -- Add attachments (must be scoped to replyMessage so `last paragraph` resolves;
-            -- bare `make new attachment ... at after the last paragraph` inside `tell application "Mail"`
-            -- raises "Can't get last paragraph" because the reference has no implicit owner)
-            tell replyMessage
-                {attachment_script}
-            end tell
 
             -- Paste reply body (HTML already on clipboard from Step 1).
             -- The body is inserted via a blind Cmd+V into the compose window, so the
@@ -1155,6 +1161,9 @@ tell application "Mail"
                 end tell
             end tell
             delay 0.5
+
+            -- Attach files by pasting them after the body (keeps body and quoted thread)
+            {attachment_paste_script}
 
             {post_paste_action}
             {draft_identity_script}
