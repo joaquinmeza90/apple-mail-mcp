@@ -396,6 +396,7 @@ def _send_html_email(
     cc: Optional[str] = None,
     bcc: Optional[str] = None,
     attachments_script: str = "",
+    attachments_paste_script: str = "",
     attachment_info: str = "",
     mode: str = "send",
     sender_override: Optional[str] = None,
@@ -464,7 +465,11 @@ def _send_html_email(
     # Build the attachments block. Must run AFTER the HTML paste so that
     # Cmd+A in the body doesn't select-and-replace the attachment placeholder.
     # Empty block when no attachments — keeps AppleScript valid either way.
-    if attachments_script.strip():
+    if attachments_paste_script.strip():
+        # Paste each file URL after the body: `make new attachment` re-renders
+        # the message from the scriptable content and wipes the pasted body.
+        attachments_block = attachments_paste_script
+    elif attachments_script.strip():
         attachments_block = (
             'tell application "Mail"\n'
             '    tell newMsg\n'
@@ -1317,6 +1322,7 @@ def compose_email(
         return sender_error
 
     # Validate and resolve attachments early
+    attachment_paste_script = ""
     attachment_script = ""
     attachment_info = ""
     if attachments:
@@ -1330,6 +1336,14 @@ def compose_email(
                 make new attachment with properties {{file name:theFile}} at after the last paragraph
                 delay 1
             '''
+            attachment_paste_script += f'''
+set attURL to current application's NSURL's fileURLWithPath:"{safe_path}"
+pb's clearContents()
+pb's writeObjects:{{attURL}}
+delay 0.4
+tell application "System Events" to tell process "Mail" to keystroke "v" using command down
+delay 1.5
+'''
             attachment_info += f"  {path}\n"
 
     # --- HTML path: use NSPasteboard clipboard injection ---
@@ -1343,6 +1357,7 @@ def compose_email(
             cc=cc,
             bcc=bcc,
             attachments_script=attachment_script,
+            attachments_paste_script=attachment_paste_script,
             attachment_info=attachment_info,
             mode=mode,
             sender_override=sender_override,
